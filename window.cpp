@@ -235,10 +235,12 @@ void Window::onResize(std::size_t width, std::size_t height) {
     framebufferSize_ = glm::vec2(static_cast<float>(width), static_cast<float>(height));
 }
 
-void Window::handleFunctionInput() {
+void Window::handleInput() {
     const auto& io = ImGui::GetIO();
-    if (scene_ != Scene::Functions || io.DisplaySize.x <= 0.f || io.DisplaySize.y <= 0.f) {
-        functionDragging_ = false;
+    const bool fractal = scene_ == Scene::Fractal;
+    const glm::vec2 size = fractal ? maxXY_ - minXY_ : framebufferSize_;
+    if (io.DisplaySize.x <= 0.f || io.DisplaySize.y <= 0.f || size.x <= 0.f || size.y <= 0.f) {
+        dragging_ = false;
         return;
     }
 
@@ -248,22 +250,38 @@ void Window::handleFunctionInput() {
         mouse.y >= 0.f && mouse.y < io.DisplaySize.y && !io.WantCaptureMouse;
     const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        functionDragging_ = false;
+        dragging_ = false;
     } else if (clicked && overPlot) {
-        functionDragging_ = true;
+        dragging_ = true;
     }
 
-    const float aspect = framebufferSize_.x / framebufferSize_.y;
-    if (functionDragging_ && !clicked) {
-        functionCenter_ += glm::vec2(-io.MouseDelta.x * aspect / io.DisplaySize.x,
-            io.MouseDelta.y / io.DisplaySize.y) * (2.f * functionHalfHeight_);
+    const float aspect = size.x / size.y;
+    const float halfHeight = fractal ? size.y * 0.5f : functionHalfHeight_;
+    if (dragging_ && !clicked) {
+        const glm::vec2 delta = glm::vec2(-io.MouseDelta.x * aspect / io.DisplaySize.x,
+            io.MouseDelta.y / io.DisplaySize.y) * (2.f * halfHeight);
+        if (fractal) {
+            minXY_ += delta;
+            maxXY_ += delta;
+        } else {
+            functionCenter_ += delta;
+        }
     }
     if (overPlot && io.MouseWheel != 0.f) {
         const glm::vec2 cursor(2.f * mouse.x / io.DisplaySize.x - 1.f,
             1.f - 2.f * mouse.y / io.DisplaySize.y);
-        const glm::vec2 anchor = functionCenter_ + cursor * glm::vec2(aspect, 1.f) * functionHalfHeight_;
-        functionHalfHeight_ = std::clamp(functionHalfHeight_ * std::pow(1.02f, -io.MouseWheel), 0.01f, 10000.f);
-        functionCenter_ = anchor - cursor * glm::vec2(aspect, 1.f) * functionHalfHeight_;
+        const glm::vec2 center = fractal ? minXY_ + size * 0.5f : functionCenter_;
+        const glm::vec2 anchor = center + cursor * glm::vec2(aspect, 1.f) * halfHeight;
+        const float newHalfHeight = std::clamp(halfHeight * std::pow(1.02f, -io.MouseWheel), 0.01f, 10000.f);
+        const glm::vec2 halfSize = glm::vec2(aspect, 1.f) * newHalfHeight;
+        const glm::vec2 newCenter = anchor - cursor * halfSize;
+        if (fractal) {
+            minXY_ = newCenter - halfSize;
+            maxXY_ = newCenter + halfSize;
+        } else {
+            functionCenter_ = newCenter;
+            functionHalfHeight_ = newHalfHeight;
+        }
     }
 }
 
@@ -352,5 +370,5 @@ void Window::onGui() {
         }
     }
     ImGui::End();
-    handleFunctionInput();
+    handleInput();
 }

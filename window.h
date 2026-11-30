@@ -49,7 +49,7 @@ private:
 
     void renderFunctions();
     void renderFractal();
-    void handleFunctionInput();
+    void handleInput();
 
     struct FunctionUniforms {
         GLint resolution = -1;
@@ -83,7 +83,7 @@ private:
     bool showSine_ = true;
     bool showHyperbola_ = true;
     bool showGrid_ = true;
-    bool functionDragging_ = false;
+    bool dragging_ = false;
     float sinePeriod_ = 4.f;
     glm::vec2 hyperbolaCenter_{0.f, 0.f};
     glm::vec2 hyperbolaAxes_{1.f, 1.f};
