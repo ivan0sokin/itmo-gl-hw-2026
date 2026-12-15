@@ -1,13 +1,24 @@
 #include "openglwidget.h"
 
 #include <glad/glad.h>
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
 #include <imgui.h>
+#include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
-#include <imgui_impl_sdl3.h>
 
-#include <algorithm>
 #include <stdexcept>
 #include <string>
+
+namespace {
+
+std::runtime_error glfwError(const char* operation) {
+    const char* message = nullptr;
+    glfwGetError(&message);
+    return std::runtime_error(std::string(operation) + ": " + (message ? message : "unknown GLFW error"));
+}
+
+}
 
 OpenGLWidget::OpenGLWidget(int width, int height, const char* title) {
     constexpr int OPENGL_MAJOR_VERSION = 3;
@@ -15,60 +26,37 @@ OpenGLWidget::OpenGLWidget(int width, int height, const char* title) {
     constexpr int OPENGL_DOUBLEBUFFER = 1;
     constexpr int OPENGL_DEPTH_SIZE_BITS = 24;
     constexpr int OPENGL_DEPTH_STENCIL_SIZE_BITS = 8;
-    
+
+    if (!glfwInit()) {
+        throw glfwError("glfwInit");
+    }
+
     try {
-        if (!SDL_Init(SDL_INIT_VIDEO)) {
-            throw std::runtime_error(std::string("SDL_Init: ") + SDL_GetError());
-        }
-
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, OPENGL_MAJOR_VERSION);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, OPENGL_MINOR_VERSION);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, OPENGL_MAJOR_VERSION);
+        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, OPENGL_MINOR_VERSION);
+        glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 #ifdef __APPLE__
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+        glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
 #endif
-        SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, OPENGL_DOUBLEBUFFER);
-        SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, OPENGL_DEPTH_SIZE_BITS);
-        SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, OPENGL_DEPTH_STENCIL_SIZE_BITS);
+        glfwWindowHint(GLFW_DOUBLEBUFFER, OPENGL_DOUBLEBUFFER);
+        glfwWindowHint(GLFW_DEPTH_BITS, OPENGL_DEPTH_SIZE_BITS);
+        glfwWindowHint(GLFW_STENCIL_BITS, OPENGL_DEPTH_STENCIL_SIZE_BITS);
+        glfwWindowHint(GLFW_SAMPLES, 16);
+        glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
 
-        const float contentScale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
-        window_ = SDL_CreateWindow(
-            title,
-            static_cast<int>(width * contentScale),
-            static_cast<int>(height * contentScale),
-            SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN
-        );
-
+        window_ = glfwCreateWindow(width, height, title, nullptr, nullptr);
         if (!window_) {
-            throw std::runtime_error(std::string("SDL_CreateWindow: ") + SDL_GetError());
+            throw glfwError("glfwCreateWindow");
         }
 
-        context_ = SDL_GL_CreateContext(window_);
-        if (!context_) {
-            throw std::runtime_error(std::string("SDL_GL_CreateContext: ") + SDL_GetError());
-        }
-
-        if (!SDL_GL_MakeCurrent(window_, context_)) {
-            throw std::runtime_error(std::string("SDL_GL_MakeCurrent: ") + SDL_GetError());
-        }
-
+        glfwMakeContextCurrent(window_);
         if (!gladLoadGLLoader([](const char* name) -> void* {
-                return reinterpret_cast<void*>(SDL_GL_GetProcAddress(name));
+                return reinterpret_cast<void*>(glfwGetProcAddress(name));
             }) || !GLAD_GL_VERSION_3_3) {
             throw std::runtime_error("cannot load OpenGL " + std::to_string(OPENGL_MAJOR_VERSION) + "." + std::to_string(OPENGL_MINOR_VERSION));
         }
 
-        SDL_GL_SetSwapInterval(1);
-        SDL_SetWindowPosition(window_, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
-        if (!SDL_ShowWindow(window_)) {
-            throw std::runtime_error(std::string("SDL_ShowWindow: ") + SDL_GetError());
-        }
-
-        const char* basePath = SDL_GetBasePath();
-        if (!basePath) {
-            throw std::runtime_error(std::string("SDL_GetBasePath: ") + SDL_GetError());
-        }
-        assetDirectory_ = std::filesystem::path(basePath);
+        glfwSwapInterval(1);
 
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
@@ -76,12 +64,13 @@ OpenGLWidget::OpenGLWidget(int width, int height, const char* title) {
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
         io.IniFilename = nullptr;
         ImGui::StyleColorsDark();
+        if (!ImGui_ImplGlfw_InitForOpenGL(window_, true)) {
+            throw std::runtime_error("cannot initialize the ImGui GLFW backend");
+        }
+        const float contentScale = ImGui_ImplGlfw_GetContentScaleForWindow(window_);
         ImGuiStyle& style = ImGui::GetStyle();
         style.ScaleAllSizes(contentScale);
         style.FontScaleDpi = contentScale;
-        if (!ImGui_ImplSDL3_InitForOpenGL(window_, context_)) {
-            throw std::runtime_error("cannot initialize the ImGui SDL3 backend");
-        }
         if (!ImGui_ImplOpenGL3_Init("#version 330 core")) {
             throw std::runtime_error("cannot initialize the ImGui OpenGL backend");
         }
@@ -95,53 +84,32 @@ OpenGLWidget::~OpenGLWidget() {
     cleanup();
 }
 
-int OpenGLWidget::run() {
-    initialized_ = true;
+int OpenGLWidget::run(const std::filesystem::path& executablePath) {
+    assetDirectory_ = executablePath.parent_path();
     initializeGL();
 
     int previousWidth = -1;
     int previousHeight = -1;
-    bool running = true;
-    while (running) {
-        SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            ImGui_ImplSDL3_ProcessEvent(&event);
-            if (event.type == SDL_EVENT_QUIT ||
-                (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
-                 event.window.windowID == SDL_GetWindowID(window_))) {
-                running = false;
-            }
-        }
-        if (!running) {
-            break;
-        }
+    while (!glfwWindowShouldClose(window_)) {
+        glfwPollEvents();
 
         int width = 0;
         int height = 0;
-        if (!SDL_GetWindowSizeInPixels(window_, &width, &height)) {
-            throw std::runtime_error(std::string("SDL_GetWindowSizeInPixels: ") + SDL_GetError());
-        }
+        glfwGetFramebufferSize(window_, &width, &height);
         if (width != previousWidth || height != previousHeight) {
             resizeGL(width, height);
             previousWidth = width;
             previousHeight = height;
         }
-        if (width <= 0 || height <= 0 ||
-            (SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED)) {
-            SDL_Delay(10);
-            continue;
-        }
 
         ImGui_ImplOpenGL3_NewFrame();
-        ImGui_ImplSDL3_NewFrame();
+        ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
         onGui();
         ImGui::Render();
         paintGL();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-        if (!SDL_GL_SwapWindow(window_)) {
-            throw std::runtime_error(std::string("SDL_GL_SwapWindow: ") + SDL_GetError());
-        }
+        glfwSwapBuffers(window_);
     }
     return 0;
 }
@@ -179,15 +147,12 @@ void OpenGLWidget::cleanup() noexcept {
             ImGui_ImplOpenGL3_Shutdown();
         }
         if (io.BackendPlatformUserData) {
-            ImGui_ImplSDL3_Shutdown();
+            ImGui_ImplGlfw_Shutdown();
         }
         ImGui::DestroyContext();
     }
-    if (context_) {
-        SDL_GL_DestroyContext(context_);
-    }
     if (window_) {
-        SDL_DestroyWindow(window_);
+        glfwDestroyWindow(window_);
     }
-    SDL_Quit();
+    glfwTerminate();
 }

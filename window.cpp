@@ -1,32 +1,18 @@
 #include "window.h"
 
-#include <glm/common.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
 
-#define STB_IMAGE_IMPLEMENTATION
-#include <stb_image.h>
-
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <filesystem>
+#include <cstddef>
 #include <fstream>
 #include <iterator>
-#include <limits>
-#include <memory>
 #include <stdexcept>
 #include <string>
 
 namespace {
-
-constexpr std::array<GLfloat, 21u> vertices = {
-    0.0f, 0.5f, 1.f,  0.f,  0.f,   0.5f, 1.0f, -0.5f, -0.5f, 0.f,  1.f,
-    0.f,  0.0f, 0.0f, 0.5f, -0.5f, 0.f,  0.f,  1.f,   1.0f,  0.0f,
-};
-
-constexpr std::array<GLuint, 3u> indices = {0, 1, 2};
 
 std::string readFile(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
@@ -103,90 +89,39 @@ GLuint createProgram(const std::filesystem::path& vertexPath, const std::filesys
     return program;
 }
 
-glm::vec3 hueToRgb(float hue) {
-    const auto channels = glm::fract(glm::vec3(hue) + glm::vec3(0.0f, 2.0f / 3.0f, 1.0f / 3.0f));
-    return glm::clamp(glm::abs(channels * 6.0f - 3.0f) - 1.0f, 0.0f, 1.0f);
-}
-
 }
 
 Window::~Window() {
-    glDeleteTextures(1, &texture_);
     glDeleteProgram(program_);
-    glDeleteBuffers(1, &vbo_);
-    glDeleteBuffers(1, &ibo_);
-    glDeleteVertexArrays(1, &vao_);
 }
 
 void Window::onInit() {
     constexpr const char* VERTEX_SHADER_PATH = "shaders/template.vs";
     constexpr const char* FRAGMENT_SHADER_PATH = "shaders/template.fs";
-    constexpr const char* TEXTURE_PATH = "textures/cat.jpg";
+    constexpr const char* MODEL_PATH = "models/portal_gun.glb";
 
     program_ = createProgram(assetPath(VERTEX_SHADER_PATH), assetPath(FRAGMENT_SHADER_PATH));
     glUseProgram(program_);
 
-    const auto texturePath = assetPath(TEXTURE_PATH);
-    const auto imageBytes = readFile(texturePath);
-    int width = 0;
-    int height = 0;
-    
-    std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
-        stbi_load_from_memory(
-            reinterpret_cast<const stbi_uc*>(imageBytes.data()),
-            static_cast<int>(imageBytes.size()),
-            &width,
-            &height,
-            nullptr,
-            STBI_rgb_alpha
-        ),
-        stbi_image_free
-    );
+    modelUniform_ = glGetUniformLocation(program_, "model");
+    viewUniform_ = glGetUniformLocation(program_, "view");
+    projectionUniform_ = glGetUniformLocation(program_, "projection");
+    lightPosUniform_ = glGetUniformLocation(program_, "light_pos");
+    glUniform3f(glGetUniformLocation(program_, "view_pos"), 0.0f, 0.0f, 0.0f);
+    glUniform3f(glGetUniformLocation(program_, "light_color"), 1.0f, 1.0f, 0.8f);
 
-    if (!pixels) {
-        const char* reason = stbi_failure_reason();
-        throw std::runtime_error("cannot decode texture (" + texturePath.string() + "): " + (reason ? reason : "unknown image error"));
+    glUseProgram(0);
+
+    gltfmodel_ = std::make_unique<GltfModel>();
+    GltfLoader loader;
+    int result = loader.loadModel(*gltfmodel_, assetPath(MODEL_PATH).u8string().c_str());
+    if (result != 0) {
+        throw std::runtime_error("cannot load model: " + assetPath(MODEL_PATH).string());
     }
 
-    glGenTextures(1, &texture_);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, texture_);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.get());
-    glUniform1i(glGetUniformLocation(program_, "tex_2d"), 0);
-
-    mvpUniform_ = glGetUniformLocation(program_, "mvp");
-    colorUniform_ = glGetUniformLocation(program_, "color");
-    glUniform4f(colorUniform_, 1.0f, 1.0f, 1.0f, 1.0f);
-
-    glGenVertexArrays(1, &vao_);
-    glBindVertexArray(vao_);
-
-    glGenBuffers(1, &vbo_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices.data(), GL_STATIC_DRAW);
-
-    glGenBuffers(1, &ibo_);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices.data(), GL_STATIC_DRAW);
-
-    constexpr GLsizei stride = 7 * sizeof(GLfloat);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, nullptr);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride,
-                          reinterpret_cast<const void*>(2 * sizeof(GLfloat)));
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride,
-                          reinterpret_cast<const void*>(5 * sizeof(GLfloat)));
-
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glUseProgram(0);
+    gltfmodel_->translateToCoordinates(0.0, 0.0, 0.0);
+    gltfmodel_->fitToBoundingBox(1.0, 1.0, 1.0);
+    gltfmodel_->onInit(program_);
 
     timer_ = std::chrono::steady_clock::now();
 
@@ -199,29 +134,20 @@ void Window::onRender() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     model_ = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -1.5f));
+    model_ = glm::rotate(model_, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     view_ = glm::mat4(1.0f);
-    const auto mvp = projection_ * view_ * model_;
 
     glUseProgram(program_);
-    glUniformMatrix4fv(mvpUniform_, 1, GL_FALSE, glm::value_ptr(mvp));
+    glUniformMatrix4fv(modelUniform_, 1, GL_FALSE, glm::value_ptr(model_));
+    glUniformMatrix4fv(viewUniform_, 1, GL_FALSE, glm::value_ptr(view_));
+    glUniformMatrix4fv(projectionUniform_, 1, GL_FALSE, glm::value_ptr(projection_));
 
     const auto now = std::chrono::steady_clock::now();
-    const float dt = std::chrono::duration<float>(now - timer_).count();
-    timer_ = now;
-    if (animated_ && colorAnimated_) {
-        hue_ = std::fmod(hue_ + dt * (60.0f / 360.0f), 1.0f);
-        const auto color = hueToRgb(hue_);
-        glUniform4f(colorUniform_, color.r, color.g, color.b, 1.0f);
-    }
+    const float time = std::chrono::duration<float>(now - timer_).count();
+    glUniform3f(lightPosUniform_, std::sin(2.0f * time), -0.5f, 0.0f);
 
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, texture_);
-    glBindVertexArray(vao_);
-    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indices.size()), GL_UNSIGNED_INT, nullptr);
-
-    glBindVertexArray(0);
     glUseProgram(0);
-    glBindTexture(GL_TEXTURE_2D, 0);
+    gltfmodel_->onRender(program_);
 }
 
 void Window::onResize(std::size_t width, std::size_t height) {
@@ -234,13 +160,9 @@ void Window::onResize(std::size_t width, std::size_t height) {
 }
 
 void Window::onGui() {
-    ImGui::SetNextWindowPos(ImVec2(10.0f, 10.0f), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin("Homework", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::Text("FPS: %.0f", fps());
-        ImGui::Checkbox("Animate", &animated_);
-        ImGui::BeginDisabled(!animated_);
-        ImGui::Checkbox("Animate color", &colorAnimated_);
-        ImGui::EndDisabled();
-    }
-    ImGui::End();
+    ImGui::GetForegroundDrawList()->AddText(
+        ImVec2(0, 0),
+        IM_COL32_WHITE,
+        ("FPS: " + std::to_string(std::round(fps()))).c_str()
+    );
 }

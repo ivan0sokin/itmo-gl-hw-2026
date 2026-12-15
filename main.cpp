@@ -1,14 +1,12 @@
 #include "window.h"
 
-#include <SDL3/SDL_main.h>
-
 #include <exception>
 #include <iostream>
 
-int main(int, char**) {
+int main(int, char** argv) {
     try {
         Window window;
-        return window.run();
+        return window.run(argv[0]);
     } catch (const std::exception& error) {
         std::cerr << "application error: " << error.what() << '\n';
         return 1;

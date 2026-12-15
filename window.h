@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gltfloader/gltfloader.h"
 #include "openglwidget.h"
 
 #include <glad/glad.h>
@@ -7,6 +8,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <memory>
 
 class Window : public OpenGLWidget {
 public:
@@ -20,22 +22,15 @@ public:
 
 private:
     std::chrono::steady_clock::time_point timer_;
-    GLint colorUniform_ = -1;
-    float hue_ = 0.0f;
-
-    GLint mvpUniform_ = -1;
+    GLint modelUniform_ = -1;
+    GLint viewUniform_ = -1;
+    GLint projectionUniform_ = -1;
+    GLint lightPosUniform_ = -1;
 
     glm::mat4 model_{1.0f};
     glm::mat4 view_{1.0f};
     glm::mat4 projection_{1.0f};
 
-    GLuint vbo_ = 0;
-    GLuint ibo_ = 0;
-    GLuint vao_ = 0;
-
-    GLuint texture_ = 0;
+    std::unique_ptr<GltfModel> gltfmodel_;
     GLuint program_ = 0;
-
-    bool animated_ = true;
-    bool colorAnimated_ = true;
 };

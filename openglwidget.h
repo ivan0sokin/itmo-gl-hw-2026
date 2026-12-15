@@ -1,11 +1,11 @@
 #pragma once
 
-#include <SDL3/SDL.h>
-
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+
+struct GLFWwindow;
 
 class OpenGLWidget {
 public:
@@ -15,7 +15,7 @@ public:
     OpenGLWidget(const OpenGLWidget&) = delete;
     OpenGLWidget& operator=(const OpenGLWidget&) = delete;
 
-    int run();
+    int run(const std::filesystem::path& executablePath);
 
     virtual void onInit() = 0;
     virtual void onRender() = 0;
@@ -32,9 +32,7 @@ private:
     void paintGL();
     void cleanup() noexcept;
 
-    SDL_Window* window_ = nullptr;
-    SDL_GLContext context_ = nullptr;
-    bool initialized_ = false;
+    GLFWwindow* window_ = nullptr;
     std::filesystem::path assetDirectory_;
 
     std::chrono::steady_clock::time_point fpsTimer_;

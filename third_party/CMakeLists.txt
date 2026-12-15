@@ -1,7 +1,5 @@
-include(FetchContent)
-
-add_subdirectory(sdl)
+add_subdirectory(glfw)
 add_subdirectory(imgui)
 add_subdirectory(glm)
 add_subdirectory(glad)
-add_subdirectory(stb)
+add_subdirectory(tinygltf)
