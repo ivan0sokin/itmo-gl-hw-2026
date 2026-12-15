@@ -56,7 +56,7 @@ OpenGLWidget::OpenGLWidget(int width, int height, const char* title) {
             throw std::runtime_error("cannot load OpenGL " + std::to_string(OPENGL_MAJOR_VERSION) + "." + std::to_string(OPENGL_MINOR_VERSION));
         }
 
-        glfwSwapInterval(1);
+        glfwSwapInterval(0);
 
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();

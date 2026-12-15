@@ -26,6 +26,8 @@ FetchContent_MakeAvailable(portal_gun coliseum christmas_village)
 
 add_executable(itmo-gl-hw-2026
     main.cpp
+    camera.cpp
+    camera.h
     window.cpp
     window.h
     openglwidget.cpp
@@ -47,6 +49,7 @@ add_custom_target(copy_assets ALL
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders"
         "$<TARGET_FILE_DIR:itmo-gl-hw-2026>/shaders"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/models"
         "${portal_gun_SOURCE_DIR}"
         "${coliseum_SOURCE_DIR}"
         "${christmas_village_SOURCE_DIR}"

@@ -1,5 +1,7 @@
 #include "window.h"
 
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
@@ -98,18 +100,29 @@ Window::~Window() {
 void Window::onInit() {
     constexpr const char* VERTEX_SHADER_PATH = "shaders/template.vs";
     constexpr const char* FRAGMENT_SHADER_PATH = "shaders/template.fs";
-    constexpr const char* MODEL_PATH = "models/portal_gun.glb";
+    constexpr const char* MODEL_PATH = "models/cube.glb";
 
     program_ = createProgram(assetPath(VERTEX_SHADER_PATH), assetPath(FRAGMENT_SHADER_PATH));
     glUseProgram(program_);
 
-    modelUniform_ = glGetUniformLocation(program_, "model");
     viewUniform_ = glGetUniformLocation(program_, "view");
     projectionUniform_ = glGetUniformLocation(program_, "projection");
-    lightPosUniform_ = glGetUniformLocation(program_, "light_pos");
-    glUniform3f(glGetUniformLocation(program_, "view_pos"), 0.0f, 0.0f, 0.0f);
-    glUniform3f(glGetUniformLocation(program_, "light_color"), 1.0f, 1.0f, 0.8f);
+    viewPosUniform_ = glGetUniformLocation(program_, "view_pos");
+    morphUniform_ = glGetUniformLocation(program_, "morph");
+    ambientUniform_ = glGetUniformLocation(program_, "ambient");
+    specularUniform_ = glGetUniformLocation(program_, "specular");
+    shininessUniform_ = glGetUniformLocation(program_, "shininess");
+    lightDirectionUniform_ = glGetUniformLocation(program_, "light_direction");
+    lightColorUniform_ = glGetUniformLocation(program_, "light_color");
+    spotPositionUniform_ = glGetUniformLocation(program_, "spot_position");
+    spotDirectionUniform_ = glGetUniformLocation(program_, "spot_direction");
+    spotColorUniform_ = glGetUniformLocation(program_, "spot_color");
+    spotCutoffUniform_ = glGetUniformLocation(program_, "spot_cutoff");
 
+    auto model = glm::scale(glm::mat4(1.0f), glm::vec3(0.2f));
+    model = glm::rotate(model, glm::radians(-20.0f), glm::vec3(1, 0, 0));
+    model = glm::rotate(model, glm::radians(45.0f), glm::vec3(0, 1, 0));
+    glUniformMatrix4fv(glGetUniformLocation(program_, "model"), 1, GL_FALSE, glm::value_ptr(model));
     glUseProgram(0);
 
     gltfmodel_ = std::make_unique<GltfModel>();
@@ -119,34 +132,32 @@ void Window::onInit() {
         throw std::runtime_error("cannot load model: " + assetPath(MODEL_PATH).string());
     }
 
-    gltfmodel_->translateToCoordinates(0.0, 0.0, 0.0);
-    gltfmodel_->fitToBoundingBox(1.0, 1.0, 1.0);
     gltfmodel_->onInit(program_);
-
-    timer_ = std::chrono::steady_clock::now();
 
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
 }
 
 void Window::onRender() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    model_ = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -1.5f));
-    model_ = glm::rotate(model_, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-    view_ = glm::mat4(1.0f);
-
     glUseProgram(program_);
-    glUniformMatrix4fv(modelUniform_, 1, GL_FALSE, glm::value_ptr(model_));
-    glUniformMatrix4fv(viewUniform_, 1, GL_FALSE, glm::value_ptr(view_));
+    glUniformMatrix4fv(viewUniform_, 1, GL_FALSE, glm::value_ptr(camera_.viewMatrix()));
     glUniformMatrix4fv(projectionUniform_, 1, GL_FALSE, glm::value_ptr(projection_));
+    glUniform3fv(viewPosUniform_, 1, glm::value_ptr(camera_.position()));
+    glUniform1f(morphUniform_, morph_);
+    glUniform1f(ambientUniform_, ambient_);
+    glUniform1f(specularUniform_, specular_);
+    glUniform1f(shininessUniform_, shininess_);
 
-    const auto now = std::chrono::steady_clock::now();
-    const float time = std::chrono::duration<float>(now - timer_).count();
-    glUniform3f(lightPosUniform_, std::sin(2.0f * time), -0.5f, 0.0f);
+    glUniform3fv(lightDirectionUniform_, 1, glm::value_ptr(lightDirection_));
+    glUniform3fv(lightColorUniform_, 1, glm::value_ptr(lightColor_ * lightIntensity_));
+    glUniform3fv(spotPositionUniform_, 1, glm::value_ptr(spotPosition_));
+    glUniform3fv(spotDirectionUniform_, 1, glm::value_ptr(spotTarget_ - spotPosition_));
+    glUniform3fv(spotColorUniform_, 1, glm::value_ptr(spotColor_ * spotIntensity_));
+    glUniform2f(spotCutoffUniform_, std::cos(glm::radians(innerAngle_)), std::cos(glm::radians(outerAngle_)));
 
-    glUseProgram(0);
     gltfmodel_->onRender(program_);
 }
 
@@ -156,13 +167,74 @@ void Window::onResize(std::size_t width, std::size_t height) {
     glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
 
     const auto aspect = static_cast<float>(width) / static_cast<float>(height);
-    projection_ = glm::perspective(glm::radians(60.0f), aspect, 0.1f, 100.0f);
+    projection_ = glm::perspective(glm::radians(45.0f), aspect, 0.01f, 100.0f);
+}
+
+void Window::processInput() {
+    const auto& io = ImGui::GetIO();
+    auto* window = glfwGetCurrentContext();
+    if (glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Right) && glfwGetWindowAttrib(window, GLFW_FOCUSED)) {
+            camera_.rotate(io.MouseDelta.x, io.MouseDelta.y);
+        } else {
+            glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+        }
+    } else if (!io.WantCaptureMouse && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+    }
+
+    if (!io.WantCaptureKeyboard) {
+        auto adjustMove = [](ImGuiKey positive, ImGuiKey negative) -> float {
+            return ImGui::IsKeyDown(positive) - ImGui::IsKeyDown(negative);
+        };
+        camera_.move(
+            {
+                adjustMove(ImGuiKey_D, ImGuiKey_A),
+                adjustMove(ImGuiKey_Space, ImGuiKey_LeftShift),
+                adjustMove(ImGuiKey_W, ImGuiKey_S)
+            },
+            io.DeltaTime
+        );
+        if (ImGui::IsKeyPressed(ImGuiKey_R)) {
+            camera_ = Camera{};
+        }
+    }
 }
 
 void Window::onGui() {
-    ImGui::GetForegroundDrawList()->AddText(
-        ImVec2(0, 0),
-        IM_COL32_WHITE,
-        ("FPS: " + std::to_string(std::round(fps()))).c_str()
-    );
+    processInput();
+
+    constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+    const float fontSize = ImGui::GetFontSize();
+    if (ImGui::Begin("Morphing", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoNav)) {
+        ImGui::PushItemWidth(14 * fontSize);
+        {
+            ImGui::SliderFloat("morph", &morph_, 0.0f, 1.0f, "%.2f", clamp);
+
+            ImGui::SeparatorText("blinn-phong params");
+            ImGui::SliderFloat("ambient", &ambient_, 0.0f, 1.0f, "%.3f", clamp);
+            ImGui::SliderFloat("specular", &specular_, 0.0f, 1.0f, "%.2f", clamp);
+            ImGui::SliderFloat("shininess", &shininess_, 1.0f, 256.0f, "%.0f", clamp);
+
+            ImGui::SeparatorText("directional light");
+            ImGui::DragFloat3("direction", glm::value_ptr(lightDirection_), 0.01f, -1.0f, 1.0f, "%.2f");
+            ImGui::ColorEdit3("dolor", glm::value_ptr(lightColor_));
+            ImGui::SliderFloat("intensity", &lightIntensity_, 0.0f, 3.0f, "%.2f", clamp);
+
+            ImGui::SeparatorText("spotlight");
+            ImGui::DragFloat3("position", glm::value_ptr(spotPosition_), 0.02f, -5.0f, 5.0f, "%.2f");
+            ImGui::DragFloat3("target", glm::value_ptr(spotTarget_), 0.02f, -2.0f, 2.0f, "%.2f");
+            ImGui::ColorEdit3("color##spot", glm::value_ptr(spotColor_));
+            ImGui::SliderFloat("ontensity##spot", &spotIntensity_, 0.0f, 5.0f, "%.2f", clamp);
+            ImGui::SliderFloat("inner angle", &innerAngle_, 1.0f, outerAngle_ - 1.0f, "%.1f deg", clamp);
+            ImGui::SliderFloat("outer angle", &outerAngle_, innerAngle_ + 1.0f, 89.0f, "%.1f deg", clamp);
+        }
+        ImGui::PopItemWidth();
+
+        ImGui::Separator();
+        ImGui::TextUnformatted("WASD\tLShift/Space\tR reset");
+        ImGui::Text("hold RMB to look");
+        ImGui::Text("%.0f fps", fps());
+    }
+    ImGui::End();
 }
