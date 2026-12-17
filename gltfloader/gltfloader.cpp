@@ -125,6 +125,7 @@ void GltfLoader::loadMeshPrimitive(const tinygltf::Primitive& primitive, glm::ma
         throw std::runtime_error("invalid glTF index type");
     }
     GltfModel::Node node = {trs, accessor.count, vertexCount, indexData_.size()};
+    node.material = primitive.material;
     const size_t indexSize = getComponentSize(accessor.componentType);
     indexData_.resize(node.indexOffset + accessor.count * sizeof(uint32_t));
     for (size_t i = 0; i < accessor.count; ++i) {
