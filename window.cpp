@@ -140,6 +140,18 @@ void Window::onInit() {
 }
 
 void Window::onRender() {
+    if (showSsao_) {
+        if (!ssao_.ready()) {
+            ssao_.init(
+                createProgram(assetPath("shaders/ssao.vs"),
+                assetPath("shaders/ssao.fs")),
+                assetPath("models/sponza.glb")
+            );
+        }
+        ssao_.render();
+        return;
+    }
+
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     glUseProgram(program_);
@@ -165,17 +177,19 @@ void Window::onResize(std::size_t width, std::size_t height) {
     width = std::max(width, std::size_t{1});
     height = std::max(height, std::size_t{1});
     glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
+    ssao_.resize(static_cast<int>(width), static_cast<int>(height));
 
     const auto aspect = static_cast<float>(width) / static_cast<float>(height);
     projection_ = glm::perspective(glm::radians(45.0f), aspect, 0.01f, 100.0f);
 }
 
 void Window::processInput() {
+    auto& camera = showSsao_ ? ssao_.camera : camera_;
     const auto& io = ImGui::GetIO();
     auto* window = glfwGetCurrentContext();
     if (glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
         if (ImGui::IsMouseDown(ImGuiMouseButton_Right) && glfwGetWindowAttrib(window, GLFW_FOCUSED)) {
-            camera_.rotate(io.MouseDelta.x, io.MouseDelta.y);
+            camera.rotate(io.MouseDelta.x, io.MouseDelta.y);
         } else {
             glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
         }
@@ -187,7 +201,7 @@ void Window::processInput() {
         auto adjustMove = [](ImGuiKey positive, ImGuiKey negative) -> float {
             return ImGui::IsKeyDown(positive) - ImGui::IsKeyDown(negative);
         };
-        camera_.move(
+        camera.move(
             {
                 adjustMove(ImGuiKey_D, ImGuiKey_A),
                 adjustMove(ImGuiKey_Space, ImGuiKey_LeftShift),
@@ -196,7 +210,7 @@ void Window::processInput() {
             io.DeltaTime
         );
         if (ImGui::IsKeyPressed(ImGuiKey_R)) {
-            camera_ = Camera{};
+            camera = showSsao_ ? ssao_.START_CAMERA : Camera{};
         }
     }
 }
@@ -204,30 +218,46 @@ void Window::processInput() {
 void Window::onGui() {
     processInput();
 
-    constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+    constexpr auto SLIDER_FLAGS = ImGuiSliderFlags_AlwaysClamp;
     const float fontSize = ImGui::GetFontSize();
-    if (ImGui::Begin("Morphing", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoNav)) {
+    constexpr auto WINDOW_FLAGS = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoNav;
+    ImGui::SetNextWindowPos({16, 16}, ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Scene", nullptr, WINDOW_FLAGS)) {
+        if (ImGui::RadioButton("Morphing", !showSsao_)) {
+            showSsao_ = false;
+        }
+        // ImGui::SameLine();
+        if (ImGui::RadioButton("SSAO", showSsao_)) {
+            showSsao_ = true;
+        }
+    }
+    ImGui::End();
+
+    ImGui::SetNextWindowPos({16, 16 + 7 * fontSize}, ImGuiCond_FirstUseEver);
+    if (ImGui::Begin(showSsao_ ? "SSAO" : "Morphing", nullptr, WINDOW_FLAGS)) {
         ImGui::PushItemWidth(14 * fontSize);
-        {
-            ImGui::SliderFloat("morph", &morph_, 0.0f, 1.0f, "%.2f", clamp);
+        if (showSsao_) {
+            ssao_.controls();
+        } else {
+            ImGui::SliderFloat("morph", &morph_, 0.0f, 1.0f, "%.2f", SLIDER_FLAGS);
 
             ImGui::SeparatorText("blinn-phong params");
-            ImGui::SliderFloat("ambient", &ambient_, 0.0f, 1.0f, "%.3f", clamp);
-            ImGui::SliderFloat("specular", &specular_, 0.0f, 1.0f, "%.2f", clamp);
-            ImGui::SliderFloat("shininess", &shininess_, 1.0f, 256.0f, "%.0f", clamp);
+            ImGui::SliderFloat("ambient", &ambient_, 0.0f, 1.0f, "%.3f", SLIDER_FLAGS);
+            ImGui::SliderFloat("specular", &specular_, 0.0f, 1.0f, "%.2f", SLIDER_FLAGS);
+            ImGui::SliderFloat("shininess", &shininess_, 1.0f, 256.0f, "%.0f", SLIDER_FLAGS);
 
             ImGui::SeparatorText("directional light");
             ImGui::DragFloat3("direction", glm::value_ptr(lightDirection_), 0.01f, -1.0f, 1.0f, "%.2f");
             ImGui::ColorEdit3("dolor", glm::value_ptr(lightColor_));
-            ImGui::SliderFloat("intensity", &lightIntensity_, 0.0f, 3.0f, "%.2f", clamp);
+            ImGui::SliderFloat("intensity", &lightIntensity_, 0.0f, 3.0f, "%.2f", SLIDER_FLAGS);
 
             ImGui::SeparatorText("spotlight");
             ImGui::DragFloat3("position", glm::value_ptr(spotPosition_), 0.02f, -5.0f, 5.0f, "%.2f");
             ImGui::DragFloat3("target", glm::value_ptr(spotTarget_), 0.02f, -2.0f, 2.0f, "%.2f");
             ImGui::ColorEdit3("color##spot", glm::value_ptr(spotColor_));
-            ImGui::SliderFloat("ontensity##spot", &spotIntensity_, 0.0f, 5.0f, "%.2f", clamp);
-            ImGui::SliderFloat("inner angle", &innerAngle_, 1.0f, outerAngle_ - 1.0f, "%.1f deg", clamp);
-            ImGui::SliderFloat("outer angle", &outerAngle_, innerAngle_ + 1.0f, 89.0f, "%.1f deg", clamp);
+            ImGui::SliderFloat("ontensity##spot", &spotIntensity_, 0.0f, 5.0f, "%.2f", SLIDER_FLAGS);
+            ImGui::SliderFloat("inner angle", &innerAngle_, 1.0f, outerAngle_ - 1.0f, "%.1f deg", SLIDER_FLAGS);
+            ImGui::SliderFloat("outer angle", &outerAngle_, innerAngle_ + 1.0f, 89.0f, "%.1f deg", SLIDER_FLAGS);
         }
         ImGui::PopItemWidth();
 

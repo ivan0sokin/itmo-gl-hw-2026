@@ -25,34 +25,43 @@ const float ATTENUATION_CONSTANT = 1.0;
 const float ATTENUATION_LINEAR = 0.7;
 const float ATTENUATION_QUADRATIC = 1.8;
 
-vec3 direction(vec3 v) {
+vec3 safe_normalize(vec3 v) {
     return v / max(length(v), EPSILON);
 }
 
-vec3 blinn_phong(vec3 normal, vec3 view_dir, vec3 light_dir, vec3 color) {
+vec3 blinn_phong(vec3 normal, vec3 view_dir, vec3 light_dir, vec3 light) {
     float diffuse = dot(normal, light_dir);
     if (diffuse <= 0.0) {
         return vec3(0.0);
     }
 
-    vec3 half_vec = normalize(light_dir + view_dir);
-    float highlight = pow(max(dot(normal, half_vec), 0.0), shininess);
-    return color * (ALBEDO * diffuse + specular * highlight);
+    vec3 halfway = normalize(light_dir + view_dir);
+    float highlight = max(dot(normal, halfway), 0.0);
+    float reflection = specular * pow(highlight, shininess);
+
+    return light * (ALBEDO * diffuse + reflection);
+}
+
+vec3 spotlight(vec3 normal, vec3 view_dir) {
+    vec3 to_light = spot_position - frag_pos;
+    vec3 light_dir = safe_normalize(to_light);
+    float cosine = dot(-light_dir, safe_normalize(spot_direction));
+    float cone = smoothstep(spot_cutoff.y, spot_cutoff.x, cosine);
+
+    float d = length(to_light);
+    float attenuation = 1.0 / (ATTENUATION_CONSTANT + ATTENUATION_LINEAR * d + ATTENUATION_QUADRATIC * d * d);
+
+    return cone * attenuation * blinn_phong(normal, view_dir, light_dir, spot_color);
 }
 
 void main() {
     vec3 normal = normalize(frag_norm);
     vec3 view_dir = normalize(view_pos - frag_pos);
-    vec3 result = ambient * ALBEDO;
-    result += blinn_phong(normal, view_dir, direction(-light_direction), light_color);
+    vec3 light_dir = safe_normalize(-light_direction);
 
-    vec3 to_spot = spot_position - frag_pos;
-    float d = length(to_spot);
-    vec3 spot_dir = direction(to_spot);
-    float cosine = dot(-spot_dir, direction(spot_direction));
-    float cone = smoothstep(spot_cutoff.y, spot_cutoff.x, cosine);
-    float attenuation = 1.0 / (ATTENUATION_CONSTANT + ATTENUATION_LINEAR * d + ATTENUATION_QUADRATIC * d * d);
-    result += cone * attenuation * blinn_phong(normal, view_dir, spot_dir, spot_color);
+    vec3 color = ambient * ALBEDO;
+    color += blinn_phong(normal, view_dir, light_dir, light_color);
+    color += spotlight(normal, view_dir);
 
-    out_col = vec4(pow(result, vec3(1.0 / GAMMA)), 1.0);
+    out_col = vec4(pow(color, vec3(1.0 / GAMMA)), 1.0);
 }

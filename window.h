@@ -3,6 +3,7 @@
 #include "camera.h"
 #include "gltfloader/gltfloader.h"
 #include "openglwidget.h"
+#include "ssao.h"
 
 #include <glad/glad.h>
 #include <glm/mat4x4.hpp>
@@ -12,7 +13,7 @@
 
 class Window : public OpenGLWidget {
 public:
-    Window() : OpenGLWidget(1280, 720, "Morphing") {}
+    Window() : OpenGLWidget(1280, 720, "Morphing / SSAO") {}
     ~Window() override;
 
     void onInit() override;
@@ -24,6 +25,9 @@ private:
     void processInput();
 
     Camera camera_;
+    bool showSsao_ = false;
+    Ssao ssao_;
+
     float morph_ = 0.75f;
     float ambient_ = 0.1f;
     float specular_ = 0.5f;

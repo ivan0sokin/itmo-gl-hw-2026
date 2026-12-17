@@ -18,6 +18,7 @@ private:
         size_t vertexCount = 0;
         glm::mat4 trs;
         size_t indexOffset;
+        int material = -1;
 
         Node() = default;
         Node(glm::mat4 matrix, size_t countInd, size_t countVert, size_t offset)
@@ -89,7 +90,7 @@ public:
     GltfModel& operator=(const GltfModel&) = delete;
 
     void onInit(GLuint program);
-    void onRender(GLuint program);
+    void onRender(GLuint program, const std::vector<GLuint>& textures = {});
     void translateToCoordinates(GLfloat x = 0.0, GLfloat y = 0.0, GLfloat z = 0.0);
     void fitToBoundingBox(GLfloat maxWidth = 1.0, GLfloat maxHeigth = 1.0, GLfloat maxDepth = 1.0);
 };

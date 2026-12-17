@@ -31,5 +31,6 @@ private:
 
 public:
     GltfLoader();
+    const tinygltf::Model& model() const { return model_; }
     int loadModel(GltfModel& gltfmodel, const char* path);
 };

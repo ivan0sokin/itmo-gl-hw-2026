@@ -50,13 +50,16 @@ void GltfModel::onInit(GLuint program)
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
-void GltfModel::onRender(GLuint program)
+void GltfModel::onRender(GLuint program, const std::vector<GLuint>& textures)
 {
     glUseProgram(program);
     glBindVertexArray(vao_);
 
     for (const auto& node : nodes_)
     {
+        if (!textures.empty()) {
+            glBindTexture(GL_TEXTURE_2D, node.material < 0 ? 0 : textures.at(node.material));
+        }
         glUniformMatrix4fv(u_trs_, 1, GL_FALSE, glm::value_ptr(node.trs));
         glFrontFace(glm::determinant(glm::mat3(node.trs)) < 0 ? GL_CW : GL_CCW);
         void *offset = reinterpret_cast<void *>(node.indexOffset);
